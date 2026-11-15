@@ -336,7 +336,7 @@ const server=http.createServer(async(req,res)=>{
     const allowed=await jsonQuery(bookingQuery(u,bookingId)+' FOR JSON PATH');
     if(!allowed.length)fail(403,'Không có quyền đăng ký cho booking này.');
     await runProcedure(`EXEC dbo.usp_Register @BookingId=${bookingId},@ActivityId=${activityId},@ActorId=${u.UserId};`);
-    const rows=await jsonQuery(`SELECT r.RegistrationId,r.ActivityId,r.BookingId,r.Status,r.PriceAtRegistration,r.CreatedAt,CASE WHEN r.Status='WAITLIST' THEN (SELECT COUNT(*) FROM dbo.Registrations w WHERE w.ActivityId=r.ActivityId AND w.Status='WAITLIST' AND (w.CreatedAt<r.CreatedAt OR (w.CreatedAt=r.CreatedAt AND w.RegistrationId<=r.RegistrationId))) END AS WaitlistPosition FROM dbo.Registrations r WHERE r.BookingId=${bookingId} AND r.ActivityId=${activityId} FOR JSON PATH`);
+    const rows=await jsonQuery(`SELECT TOP(1) r.RegistrationId,r.ActivityId,r.BookingId,r.Status,r.PriceAtRegistration,r.CreatedAt,CASE WHEN r.Status='WAITLIST' THEN (SELECT COUNT(*) FROM dbo.Registrations w WHERE w.ActivityId=r.ActivityId AND w.Status='WAITLIST' AND (w.CreatedAt<r.CreatedAt OR (w.CreatedAt=r.CreatedAt AND w.RegistrationId<=r.RegistrationId))) END AS WaitlistPosition FROM dbo.Registrations r WHERE r.BookingId=${bookingId} AND r.ActivityId=${activityId} AND r.Status<>'CANCELLED' ORDER BY r.RegistrationId DESC FOR JSON PATH`);
     return send(201,rows[0]);
    }
    const cancelMatch=/^\/api\/registrations\/(\d+)\/cancel$/.exec(url.pathname);
@@ -437,7 +437,37 @@ const server=http.createServer(async(req,res)=>{
    }
    if(req.method==='GET'&&url.pathname==='/api/operations/dashboard'){
     requireRoles(u,'OPERATIONS');
-    const cruises=await jsonQuery("WITH BookingStats AS (SELECT CruiseId,COUNT(*) AS PassengerCount FROM dbo.Bookings GROUP BY CruiseId), ActivityStats AS (SELECT a.CruiseId,SUM(CASE WHEN a.Status<>'CANCELLED' THEN a.Capacity ELSE 0 END) AS ActivityCapacity,SUM(CASE WHEN a.Status<>'CANCELLED' AND r.Status='CONFIRMED' THEN 1 ELSE 0 END) AS ConfirmedRegistrations,COUNT(DISTINCT CASE WHEN a.Status<>'CANCELLED' AND r.Status='CONFIRMED' AND ci.RegistrationId IS NOT NULL THEN r.RegistrationId END) AS CheckedIn FROM dbo.Activities a LEFT JOIN dbo.Registrations r ON r.ActivityId=a.ActivityId LEFT JOIN dbo.CheckIns ci ON ci.RegistrationId=r.RegistrationId GROUP BY a.CruiseId), RevenueStats AS (SELECT b.CruiseId,SUM(CASE t.Status WHEN 'POSTED' THEN t.Amount WHEN 'REFUNDED' THEN t.Amount-COALESCE(t.RefundAmount,0) ELSE 0 END) AS Revenue FROM dbo.Bookings b JOIN dbo.Accounts ac ON ac.BookingId=b.BookingId JOIN dbo.Transactions t ON t.AccountId=ac.AccountId GROUP BY b.CruiseId), Ratings AS (SELECT a.CruiseId,f.Rating FROM dbo.Feedback f JOIN dbo.Registrations r ON r.RegistrationId=f.RegistrationId JOIN dbo.Activities a ON a.ActivityId=r.ActivityId UNION ALL SELECT CruiseId,Rating FROM dbo.CruiseFeedback), RatingStats AS (SELECT CruiseId,AVG(CAST(Rating AS decimal(10,2))) AS AverageRating,COUNT(*) AS FeedbackCount FROM Ratings GROUP BY CruiseId) SELECT c.CruiseId,c.Name,c.StartDate,c.EndDate,c.Status,s.Capacity AS ShipCapacity,COALESCE(b.PassengerCount,0) AS PassengerCount,CONVERT(decimal(8,2),ROUND(100.0*COALESCE(b.PassengerCount,0)/NULLIF(s.Capacity,0),2)) AS ShipOccupancyPct,COALESCE(a.ActivityCapacity,0) AS ActivityCapacity,COALESCE(a.ConfirmedRegistrations,0) AS ConfirmedRegistrations,CONVERT(decimal(8,2),ROUND(100.0*COALESCE(a.ConfirmedRegistrations,0)/NULLIF(a.ActivityCapacity,0),2)) AS ActivityFillPct,COALESCE(a.CheckedIn,0) AS CheckedIn,CONVERT(decimal(8,2),ROUND(100.0*COALESCE(a.CheckedIn,0)/NULLIF(a.ConfirmedRegistrations,0),2)) AS CheckInRatePct,CONVERT(decimal(18,2),COALESCE(v.Revenue,0)) AS Revenue,CONVERT(decimal(4,2),r.AverageRating) AS AverageRating,COALESCE(r.FeedbackCount,0) AS FeedbackCount FROM dbo.Cruises c JOIN dbo.Ships s ON s.ShipId=c.ShipId LEFT JOIN BookingStats b ON b.CruiseId=c.CruiseId LEFT JOIN ActivityStats a ON a.CruiseId=c.CruiseId LEFT JOIN RevenueStats v ON v.CruiseId=c.CruiseId LEFT JOIN RatingStats r ON r.CruiseId=c.CruiseId ORDER BY c.StartDate DESC,c.CruiseId FOR JSON PATH");
+    const cruises=await jsonQuery(`SELECT c.CruiseId,c.Name,c.StartDate,c.EndDate,c.Status,s.Capacity AS ShipCapacity,
+     COALESCE(b.PassengerCount,0) AS PassengerCount,
+     CONVERT(decimal(8,2),ROUND(100.0*COALESCE(b.PassengerCount,0)/NULLIF(s.Capacity,0),2)) AS ShipOccupancyPct,
+     COALESCE(a.ActivityCapacity,0) AS ActivityCapacity,COALESCE(a.ConfirmedRegistrations,0) AS ConfirmedRegistrations,
+     CONVERT(decimal(8,2),ROUND(100.0*COALESCE(a.ConfirmedRegistrations,0)/NULLIF(a.ActivityCapacity,0),2)) AS ActivityFillPct,
+     COALESCE(a.CheckedIn,0) AS CheckedIn,
+     CONVERT(decimal(8,2),ROUND(100.0*COALESCE(a.CheckedIn,0)/NULLIF(a.ConfirmedRegistrations,0),2)) AS CheckInRatePct,
+     CONVERT(decimal(18,2),COALESCE(v.Revenue,0)) AS Revenue,CONVERT(decimal(4,2),r.AverageRating) AS AverageRating,
+     COALESCE(r.FeedbackCount,0) AS FeedbackCount
+    FROM dbo.Cruises c JOIN dbo.Ships s ON s.ShipId=c.ShipId
+    LEFT JOIN (SELECT CruiseId,COUNT(*) AS PassengerCount FROM dbo.Bookings GROUP BY CruiseId) b ON b.CruiseId=c.CruiseId
+    LEFT JOIN (
+     SELECT a.CruiseId,SUM(CASE WHEN a.Status<>'CANCELLED' THEN a.Capacity ELSE 0 END) AS ActivityCapacity,
+      SUM(CASE WHEN a.Status<>'CANCELLED' AND r.Status='CONFIRMED' THEN 1 ELSE 0 END) AS ConfirmedRegistrations,
+      COUNT(DISTINCT CASE WHEN a.Status<>'CANCELLED' AND r.Status='CONFIRMED' AND ci.RegistrationId IS NOT NULL THEN r.RegistrationId END) AS CheckedIn
+     FROM dbo.Activities a LEFT JOIN dbo.Registrations r ON r.ActivityId=a.ActivityId
+      LEFT JOIN dbo.CheckIns ci ON ci.RegistrationId=r.RegistrationId GROUP BY a.CruiseId
+    ) a ON a.CruiseId=c.CruiseId
+    LEFT JOIN (
+     SELECT b.CruiseId,SUM(CASE t.Status WHEN 'POSTED' THEN t.Amount WHEN 'REFUNDED' THEN t.Amount-COALESCE(t.RefundAmount,0) ELSE 0 END) AS Revenue
+     FROM dbo.Bookings b JOIN dbo.Accounts ac ON ac.BookingId=b.BookingId
+      JOIN dbo.Transactions t ON t.AccountId=ac.AccountId GROUP BY b.CruiseId
+    ) v ON v.CruiseId=c.CruiseId
+    LEFT JOIN (
+     SELECT rated.CruiseId,AVG(CAST(rated.Rating AS decimal(10,2))) AS AverageRating,COUNT(*) AS FeedbackCount
+     FROM (
+      SELECT a.CruiseId,f.Rating FROM dbo.Feedback f JOIN dbo.Registrations r ON r.RegistrationId=f.RegistrationId JOIN dbo.Activities a ON a.ActivityId=r.ActivityId
+      UNION ALL SELECT CruiseId,Rating FROM dbo.CruiseFeedback
+     ) rated GROUP BY rated.CruiseId
+    ) r ON r.CruiseId=c.CruiseId
+    ORDER BY c.StartDate DESC,c.CruiseId FOR JSON PATH`);
         const cabinCosts=await jsonQuery("SELECT c.CruiseId,c.Name AS Cruise,COUNT(DISTINCT b.BookingId) AS BookingCount,COUNT(DISTINCT p.PassengerId) AS PassengerCount,CONVERT(decimal(18,2),COALESCE(SUM(CASE t.Status WHEN 'POSTED' THEN t.Amount WHEN 'REFUNDED' THEN t.Amount-COALESCE(t.RefundAmount,0) ELSE 0 END),0)) AS NetExpense FROM dbo.Bookings b JOIN dbo.Cruises c ON c.CruiseId=b.CruiseId JOIN dbo.Passengers p ON p.PassengerId=b.PassengerId LEFT JOIN dbo.Accounts ac ON ac.BookingId=b.BookingId LEFT JOIN dbo.Transactions t ON t.AccountId=ac.AccountId GROUP BY c.CruiseId,c.Name ORDER BY c.Name FOR JSON PATH");
     const lateReturns=await jsonQuery("SELECT c.CruiseId,c.Name AS Cruise,a.ActivityId,a.Name AS Activity,a.ReturnAt,COUNT(DISTINCT r.RegistrationId) AS LatePassengerCount,MAX(DATEDIFF(minute,a.ReturnAt,SYSDATETIME())) AS MaxMinutesLate FROM dbo.Activities a JOIN dbo.Cruises c ON c.CruiseId=a.CruiseId JOIN dbo.Registrations r ON r.ActivityId=a.ActivityId AND r.Status='CONFIRMED' JOIN dbo.CheckIns ci ON ci.RegistrationId=r.RegistrationId AND ci.ReturnedAt IS NULL WHERE a.Kind='SHORE' AND a.Status<>'CANCELLED' AND c.Status='SAILING' AND a.ReturnAt<SYSDATETIME() GROUP BY c.CruiseId,c.Name,a.ActivityId,a.Name,a.ReturnAt ORDER BY a.ReturnAt,c.Name FOR JSON PATH");
     const ble=await jsonQuery('SELECT ZoneId,Zone,COUNT(DISTINCT WearableId) AS DeviceCount,MAX(ObservedAt) AS ObservedAt FROM dbo.vw_BLELatest GROUP BY ZoneId,Zone ORDER BY Zone FOR JSON PATH');
