@@ -187,6 +187,9 @@ BEGIN
    INSERT dbo.Bookings(CruiseId,PassengerId,CabinId,PackageId) VALUES(@CruiseId,@PassengerId,@CabinId,@PackageId);
    SET @BookingId=SCOPE_IDENTITY();
    INSERT dbo.Accounts(BookingId) VALUES(@BookingId);
+   -- Mỗi booking mới cần có mã QR để khách mở thẻ và nhân viên check-in.
+   INSERT dbo.Identifiers(BookingId,Code,Kind)
+    VALUES(@BookingId,CONCAT('AURORA-B-',@BookingId),'QR');
   END
   ELSE
   BEGIN
