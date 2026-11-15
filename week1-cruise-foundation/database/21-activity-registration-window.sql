@@ -8,6 +8,7 @@ IF COL_LENGTH('dbo.Activities','RegistrationOpenHours') IS NULL
  ALTER TABLE dbo.Activities ADD RegistrationOpenHours int NULL;
 IF COL_LENGTH('dbo.Activities','RegistrationCloseHours') IS NULL
  ALTER TABLE dbo.Activities ADD RegistrationCloseHours int NULL;
+GO
 IF NOT EXISTS(SELECT 1 FROM sys.check_constraints WHERE name='CK_Activities_RegistrationWindow')
  ALTER TABLE dbo.Activities ADD CONSTRAINT CK_Activities_RegistrationWindow CHECK(
   (RegistrationOpenHours IS NULL AND RegistrationCloseHours IS NULL) OR
