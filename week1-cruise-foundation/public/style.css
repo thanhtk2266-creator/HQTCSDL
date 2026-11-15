@@ -146,6 +146,17 @@ header {
   gap: 15px;
   align-items: center;
 }
+.workspace-switch-label {
+  min-width: 170px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.workspace-switch-label select {
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
 .context-label {
   min-width: 210px;
   color: var(--muted);
