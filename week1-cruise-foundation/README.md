@@ -2,6 +2,8 @@
 
 Mốc hiện tại: đăng nhập/đăng xuất, mật khẩu băm scrypt, phiên 8 giờ, 9 vai trò, Tổng quan theo booking/chuyến, lịch trình, đăng ký, hủy, quản trị, POS, tài chính, check-in và phản hồi. Finance/Admin đối soát giao dịch POS, xử lý tranh chấp, void/hoàn giao dịch có phân quyền, chốt tài khoản, ghi thanh toán mô phỏng, in hóa đơn và xuất CSV. Thông báo hỗ trợ gửi theo chuyến/vai trò/người dùng; hệ thống tự nhắc khách tập trung và về tàu, lưu trạng thái đọc theo tài khoản và chống tạo nhắc trùng. Hành khách chỉ gửi tranh chấp cho giao dịch thuộc booking của mình. Không phụ thuộc thư mục `cruise-sql` khi chạy.
 
+Quản trị viên và tài khoản có nhiều vai trò có thể chọn **Không gian** ở thanh trên để chuyển khu vực. Chọn **Nhân viên POS** sẽ lọc sidebar về Tổng quan, Thông báo và POS; chọn **Quản trị hệ thống** để quay lại menu quản trị. Đây là bộ lọc giao diện; API và SQL Server vẫn kiểm tra vai trò thật của tài khoản.
+
 ## Dashboard vận hành
 
 Vai trò Quản lý vận hành và Quản trị hệ thống xem dashboard theo chuyến: doanh thu ròng (đã trừ hoàn tiền), tỷ lệ lấp đầy tàu và hoạt động, tỷ lệ check-in trên số đăng ký được xác nhận, cùng điểm trung bình và số lượt phản hồi. Dashboard cũng tổng hợp chi phí ròng theo cabin, cảnh báo khách tour bờ quá giờ chưa về tàu và cho phép tải báo cáo CSV. API `/api/operations/dashboard` trả vùng gần nhất từ dữ liệu BLE mô phỏng; chỉ OPERATIONS và ADMIN truy cập được.
@@ -85,9 +87,9 @@ Finance/Admin theo dõi số dư theo booking, đối soát giao dịch POS, voi
 
 ## SQL và kiểm tra
 
-Setup chạy schema/seed, nghiệp vụ và các migration 19–23 theo thứ tự trên DB mới. Với DB CruiseWeek1 hiện có, setup giữ dữ liệu rồi chạy các migration để cập nhật nghiệp vụ. Seed không gọi usp_Register. Các giờ hoạt động lưu theo giờ địa phương của SQL Server; tác vụ nhắc dùng cùng đồng hồ đó. Nếu dùng SSMS bật SQLCMD Mode. Sau khi chạy SQL bằng tay, chạy setup để cấp hash demo và cập nhật migration.
+Setup chạy schema/seed, nghiệp vụ và các migration 19–24 theo thứ tự trên DB mới. Với DB CruiseWeek1 hiện có, setup giữ dữ liệu rồi cập nhật thủ tục/nghiệp vụ và cấp QR cho booking cũ chưa từng có mã định danh. Seed không gọi usp_Register. Các giờ hoạt động lưu theo giờ địa phương của SQL Server; tác vụ nhắc dùng cùng đồng hồ đó. Nếu dùng SSMS bật SQLCMD Mode. Sau khi chạy SQL bằng tay, chạy setup để cấp hash demo và cập nhật migration.
 
-Chạy `npm run check`, `npm run test:auth`, `npm run test:admin`, `npm run test:integrity`, `npm run test:pos` và `npm run test:finance`. Test nghiệp vụ tự tạo database riêng rồi xóa sau khi chạy. Hướng dẫn: `docs/ADMIN.md`, `docs/INTEGRITY.md`, `docs/POS-OFFLINE.md`, `docs/PASSENGER-FINANCE.md`; chi tiết API/quyền: `docs/AUTH.md`.
+Chạy `npm run check`, `npm run test:auth`, `npm run test:admin`, `npm run test:integrity`, `npm run test:pos` và `npm run test:finance`. Test nghiệp vụ tự tạo database riêng rồi xóa sau khi chạy. Hướng dẫn: `docs/BOOKING-WORKFLOW.md`, `docs/ADMIN.md`, `docs/INTEGRITY.md`, `docs/POS-OFFLINE.md`, `docs/PASSENGER-FINANCE.md`; chi tiết API/quyền: `docs/AUTH.md`.
 
 ## Code cần push
 
