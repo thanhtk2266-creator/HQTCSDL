@@ -8,7 +8,7 @@
 
 - Đăng nhập, đăng xuất và phân quyền cho hành khách cùng các nhóm nhân viên.
 - Quản lý chuyến đi, tàu, cabin, cảng, lịch trình và thông báo theo chuyến.
-- Đặt chỗ, đăng ký hoạt động trên tàu hoặc tour bờ, quản lý danh sách chờ, hủy và hoàn phí theo chính sách.
+- Quản trị viên tạo tài khoản hành khách và gán booking vào chuyến; hành khách đăng ký hoạt động trên tàu hoặc tour bờ, vào danh sách chờ, hủy và nhận hoàn phí theo chính sách. Bản hiện tại chưa có biểu mẫu đăng ký tài khoản/đặt booking công khai cho khách.
 - Tạo nhóm tour bờ, phân công xe và hướng dẫn viên, theo dõi khách check-in và trở về tàu.
 - Hành khách xem mã QR, tài khoản chi phí, giao dịch, hóa đơn, khoản hoàn và gửi tranh chấp.
 - POS bán dịch vụ, hỗ trợ hàng đợi ngoại tuyến và đồng bộ giao dịch bằng mã UUID để hạn chế ghi trùng.
@@ -19,8 +19,8 @@
 
 - **Cơ sở dữ liệu:** Microsoft SQL Server, T-SQL, khóa chính/khóa ngoại, ràng buộc, stored procedure và transaction.
 - **Máy chủ:** Node.js 18 trở lên, dùng `sqlcmd` để kết nối SQL Server.
-- **Giao diện:** HTML, CSS và JavaScript thuần; có thiết kế responsive cho màn hình nhỏ.
-- **Thư viện:** `qrcode` để tạo mã QR.
+- **Giao diện:** HTML template được React dựng vào trang, CSS responsive và JavaScript xử lý tương tác.
+- **Thư viện:** React/ReactDOM cho shell giao diện và `qrcode` để tạo mã QR.
 
 ```mermaid
 flowchart LR
@@ -41,7 +41,7 @@ npm run setup
 npm start
 ```
 
-Mở <http://localhost:3001>. `npm run setup` tạo/cập nhật database `CruiseWeek1` và nạp dữ liệu demo. Nếu dùng SQL Server Express, đặt tên instance trước khi setup và giữ cấu hình đó trong cùng phiên PowerShell:
+Mở <http://localhost:3001>. `npm run setup` tạo database `CruiseWeek1` cùng dữ liệu mẫu nếu database chưa có schema; nếu database đã có dữ liệu, setup giữ nguyên dữ liệu và cập nhật các thủ tục/migration. Ứng dụng mặc định kết nối instance cục bộ `.` bằng Windows Authentication. Nếu dùng SQL Server Express hoặc instance có tên khác, đặt tên máy/instance trước khi setup và giữ cấu hình đó trong cùng phiên PowerShell:
 
 ```powershell
 $env:SQL_SERVER = '.\SQLEXPRESS'
@@ -62,6 +62,7 @@ Mật khẩu demo: `Aurora123!`
 | Nhân viên POS | `pos@demo.local` |
 | Tài chính | `finance@demo.local` |
 | Vận hành | `operations@demo.local` |
+| POS và tài chính | `posfinance@demo.local` |
 | Quản trị | `admin@demo.local` |
 
 Chỉ sử dụng tài khoản này cho môi trường demo cục bộ; không dùng mật khẩu demo cho hệ thống thật.
@@ -78,9 +79,12 @@ Các lệnh kiểm tra:
 ```powershell
 npm run check
 npm run test:auth
+npm run test:admin
 npm run test:integrity
 npm run test:pos
 npm run test:finance
+npm run test:data-apis
+npm run test:input-validation
 ```
 
 Các bài kiểm tra nghiệp vụ tự tạo database riêng rồi xóa sau khi chạy. Chi tiết kiểm thử, POS ngoại tuyến, tài chính hành khách và phân quyền nằm trong thư mục [`week1-cruise-foundation/docs/`](week1-cruise-foundation/docs/).
