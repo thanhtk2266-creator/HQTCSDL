@@ -5,7 +5,7 @@ SET XACT_ABORT ON;
 BEGIN TRAN;
 INSERT Ships(Name,Capacity) VALUES(N'Aurora',300);
 INSERT Zones(ShipId,Name) VALUES(1,N'Sân thượng'),(1,N'Nhà hát'),(1,N'Nhà hàng');
-INSERT Cabins(ShipId,Number) VALUES(1,'A101'),(1,'A102'),(1,'A103'),(1,'A104'),(1,'A105'),(1,'A106'),(1,'A107'),(1,'A108'),(1,'A109'),(1,'A110');
+INSERT Cabins(ShipId,Number) VALUES(1,'A101'),(1,'A102'),(1,'A103'),(1,'A104'),(1,'A105'),(1,'A106'),(1,'A107'),(1,'A108'),(1,'A109'),(1,'A110'),(1,'A111'),(1,'A112'),(1,'A113'),(1,'A114'),(1,'A115'),(1,'A116'),(1,'A117'),(1,'A118'),(1,'A119'),(1,'A120');
 INSERT Cruises(ShipId,Name,StartDate,EndDate) VALUES(1,N'Hành trình Di sản',DATEADD(day,7,CAST(GETDATE() AS date)),DATEADD(day,11,CAST(GETDATE() AS date)));
 INSERT Ports(Name) VALUES(N'Hạ Long'),(N'Cát Bà');
 INSERT Stops(CruiseId,PortId,Arrival,Departure) VALUES(1,1,DATEADD(hour,8,CAST(DATEADD(day,8,CAST(GETDATE() AS date)) AS datetime2)),DATEADD(hour,18,CAST(DATEADD(day,8,CAST(GETDATE() AS date)) AS datetime2))),(1,2,DATEADD(hour,8,CAST(DATEADD(day,9,CAST(GETDATE() AS date)) AS datetime2)),DATEADD(hour,18,CAST(DATEADD(day,9,CAST(GETDATE() AS date)) AS datetime2)));

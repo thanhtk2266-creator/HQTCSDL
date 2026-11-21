@@ -23,7 +23,7 @@ const text=(v,max)=>{const value=parseText(v,max);if(!value.trim())fail(400,'D�
 function dateOnly(v){const s=text(v,10).trim();if(!/^\d{4}-\d{2}-\d{2}$/.test(s))fail(400,'Ngày không hợp lệ.');const d=new Date(`${s}T00:00:00Z`);if(Number.isNaN(d.getTime())||d.toISOString().slice(0,10)!==s)fail(400,'Ngày không hợp lệ.');return s;}
 function dateTime(v){const s=text(v,19).trim(),m=/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(s);if(!m)fail(400,'Giờ cảng không hợp lệ.');dateOnly(m[1]);if(Number(m[2])>23||Number(m[3])>59||Number(m[4]||0)>59)fail(400,'Giờ cảng không hợp lệ.');return `${m[1]}T${m[2]}:${m[3]}:${m[4]||'00'}`;}
 async function requestJson(req){return readJsonBody(req);}
-async function runProcedure(sql){try{return await query(sql);}catch(e){const message=String(e.message||'');const match=/Msg (\d+), Level 16,[\s\S]*?Line \d+\s*\r?\n([^\r\n]+)/.exec(message);if(match)fail(Number(match[1])===51554?409:422,match[2].trim());throw e;}}
+async function runProcedure(sql){try{return await query(sql);}catch(e){const message=String(e.message||'');const match=/Msg (\d+), Level 16,[\s\S]*?Line \d+\s*\r?\n([^\r\n]+)/.exec(message);if(match){const code=Number(match[1]),bookingErrors={51400:'Tài khoản chưa được cấp quyền hành khách.',51401:'Chuyến đi không tồn tại.',51402:'Chuyến không còn mở đặt chỗ.',51403:'Cabin không thuộc tàu của chuyến.',51404:'Bạn đã có booking cho chuyến này.',51405:'Cabin vừa được người khác đặt. Hãy chọn cabin khác.',51406:'Gói dịch vụ không tồn tại.'};fail(code===51554?409:422,bookingErrors[code]||match[2].trim());}throw e;}}
 const sessionId=req=>new RegExp(`(?:^|;\\s*)${cookieName}=([a-f0-9]{64})(?:;|$)`).exec(req.headers.cookie||'')?.[1];
 function requireRoles(u,...allowed){if(!u.roles.includes('ADMIN')&&!allowed.some(r=>u.roles.includes(r)))fail(403,'Không có quyền truy cập chức năng này.');}
 async function getUser(req){
@@ -391,6 +391,12 @@ const server=http.createServer(async(req,res)=>{
     await runProcedure(`EXEC dbo.usp_SubmitFeedback @ActorId=${u.UserId},@Kind=${literal(kind)},@Rating=${rating},@Comment=${literal(comment)},@RegistrationId=${registrationId},@BookingId=${bookingId};`);
     return send(201,{ok:true});
    }
+   if(req.method==='POST'&&url.pathname==='/api/passenger/bookings'){
+    requireRoles(u,'PASSENGER');const b=await requestJson(req),cruiseId=id(b.cruiseId),cabinId=id(b.cabinId),packageId=id(b.packageId);
+    const saved=await runProcedure(`EXEC dbo.usp_PassengerBookCruise @ActorId=${u.UserId},@CruiseId=${cruiseId},@CabinId=${cabinId},@PackageId=${packageId};`);
+    const bookingId=Number(saved.trim());if(!Number.isSafeInteger(bookingId)||bookingId<1)throw Error('SQL Server không trả mã booking vừa tạo.');
+    return send(201,{BookingId:bookingId});
+   }
    if(req.method!=='GET')fail(405,'Phương thức không được hỗ trợ cho API này.');
    if(url.pathname==='/api/me')return send(200,u);
    if(url.pathname==='/api/passenger/finance'){
@@ -475,6 +481,24 @@ const server=http.createServer(async(req,res)=>{
     return send(200,{cruises,cabinCosts,lateReturns,ble});
    }
 
+   if(req.method==='GET'&&url.pathname==='/api/passenger/cruises'){
+    requireRoles(u,'PASSENGER');
+    const data=await jsonQuery(`SELECT
+     JSON_QUERY((SELECT c.CruiseId,c.Name,c.StartDate,c.EndDate,c.Status,s.Name AS Ship,s.Capacity,
+       (SELECT COUNT(*) FROM dbo.Stops st WHERE st.CruiseId=c.CruiseId) AS StopCount,
+       JSON_QUERY((SELECT cb.CabinId,cb.Number FROM dbo.Cabins cb WHERE cb.ShipId=c.ShipId
+        AND NOT EXISTS(SELECT 1 FROM dbo.Bookings b WHERE b.CruiseId=c.CruiseId AND b.CabinId=cb.CabinId)
+        ORDER BY cb.Number FOR JSON PATH)) AS AvailableCabins
+      FROM dbo.Cruises c JOIN dbo.Ships s ON s.ShipId=c.ShipId
+      WHERE c.Status='OPEN' AND c.StartDate>=CONVERT(date,SYSDATETIME())
+       AND NOT EXISTS(SELECT 1 FROM dbo.Bookings b JOIN dbo.Passengers p ON p.PassengerId=b.PassengerId WHERE b.CruiseId=c.CruiseId AND p.UserId=${u.UserId})
+       AND EXISTS(SELECT 1 FROM dbo.Cabins cb WHERE cb.ShipId=c.ShipId AND NOT EXISTS(SELECT 1 FROM dbo.Bookings b WHERE b.CruiseId=c.CruiseId AND b.CabinId=cb.CabinId))
+      ORDER BY c.StartDate,c.CruiseId FOR JSON PATH)) AS cruises,
+     JSON_QUERY((SELECT PackageId,Name FROM dbo.Packages ORDER BY PackageId FOR JSON PATH)) AS packages
+     FOR JSON PATH,WITHOUT_ARRAY_WRAPPER`);
+    for(const key of ['cruises','packages'])if(!Array.isArray(data[key]))data[key]=[];
+    return send(200,data);
+   }
    if(url.pathname==='/api/state')return send(200,await state(u));
    if(req.method==='GET'&&url.pathname==='/api/activity/data'){
     requireRoles(u,'ACTIVITY');const data=await jsonQuery(`SELECT
