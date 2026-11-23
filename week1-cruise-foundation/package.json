@@ -14,7 +14,7 @@
   "scripts": {
     "setup": "node scripts/setup.mjs",
     "start": "node server.mjs",
-    "check": "node --check server.mjs && node --check src/db.mjs && node --check src/validation.mjs && node --check src/json-body.mjs && node --check public/app.js && node --check public/app-root.js && node --check public/sw.js && node --check scripts/setup.mjs && node --check tests/admin.mjs && node --check tests/auth.mjs && node --check tests/integrity.mjs && node --check tests/passenger-finance.mjs && node --check tests/pos-sync.mjs && node --check tests/data-apis.mjs && node --check tests/input-validation.mjs && node --check tests/passenger-booking.mjs",
+    "check": "node --check server.mjs && node --check src/db.mjs && node --check src/validation.mjs && node --check src/json-body.mjs && node --check public/app.js && node --check public/app-root.js && node --check public/sw.js && node --check scripts/setup.mjs && node --check tests/admin.mjs && node --check tests/auth.mjs && node --check tests/integrity.mjs && node --check tests/passenger-finance.mjs && node --check tests/pos-sync.mjs && node --check tests/data-apis.mjs && node --check tests/input-validation.mjs && node --check tests/passenger-booking.mjs && node --check tests/notifications-reminders.mjs && node --check tests/ble-management.mjs",
     "test:auth": "node tests/auth.mjs",
     "test:admin": "node tests/admin.mjs",
     "test:integrity": "node tests/integrity.mjs",
@@ -22,6 +22,8 @@
     "test:finance": "node tests/passenger-finance.mjs",
     "test:data-apis": "node tests/data-apis.mjs",
     "test:input-validation": "node tests/input-validation.mjs",
-    "test:passenger-booking": "node tests/passenger-booking.mjs"
+    "test:passenger-booking": "node tests/passenger-booking.mjs",
+    "test:notifications": "node tests/notifications-reminders.mjs",
+    "test:ble": "node tests/ble-management.mjs"
   }
 }

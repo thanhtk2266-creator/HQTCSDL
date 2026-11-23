@@ -370,6 +370,15 @@ const server=http.createServer(async(req,res)=>{
     await runProcedure(`EXEC dbo.usp_AdminSaveBooking @ActorId=${u.UserId},@BookingId=${bookingId},@CruiseId=${cruiseId},@UserId=${userId},@CabinId=${cabinId},@PackageId=${packageId};`);
     return send(bookingId===0?201:200,{ok:true});
    }
+   if(req.method==='POST'&&url.pathname==='/api/admin/ble/wearables'){
+    requireRoles(u,'ADMIN');const b=await requestJson(req),bookingId=id(b.bookingId),code=text(b.code,100).trim();
+    if(!/^[A-Za-z0-9._-]{1,100}$/.test(code))fail(400,'Mã thiết bị BLE chỉ được gồm chữ, số, dấu chấm, gạch ngang và gạch dưới.');
+    await runProcedure(`EXEC dbo.usp_AssignBLEWearable @ActorId=${u.UserId},@BookingId=${bookingId},@Code=${literal(code)};`);return send(201,{ok:true});
+   }
+   if(req.method==='POST'&&url.pathname==='/api/admin/ble/observations'){
+    requireRoles(u,'ADMIN');const b=await requestJson(req),wearableCode=text(b.wearableCode,100).trim(),receiverCode=text(b.receiverCode,100).trim();
+    await runProcedure(`EXEC dbo.usp_RecordBLEObservation @ActorId=${u.UserId},@WearableCode=${literal(wearableCode)},@ReceiverCode=${literal(receiverCode)};`);return send(201,{ok:true});
+   }
    if(req.method==='POST'&&url.pathname==='/api/admin/package-services'){
     requireRoles(u,'ADMIN');const b=await requestJson(req),included=boolean(b.included,'Trạng thái dịch vụ trong gói');
     await runProcedure(`EXEC dbo.usp_AdminPackageService @ActorId=${u.UserId},@PackageId=${id(b.packageId)},@ServiceId=${id(b.serviceId)},@Included=${included?1:0};`);return send(200,{ok:true});
@@ -541,6 +550,8 @@ const server=http.createServer(async(req,res)=>{
      JSON_QUERY((SELECT DeviceId,Name,Kind FROM Devices ORDER BY DeviceId FOR JSON PATH)) AS devices,
      JSON_QUERY((SELECT p.PassengerId,u.UserId,u.Name,u.Active FROM Passengers p JOIN Users u ON u.UserId=p.UserId ORDER BY p.PassengerId FOR JSON PATH)) AS passengers,
      JSON_QUERY((SELECT b.BookingId,b.CruiseId,p.UserId,b.CabinId,b.PackageId,u.Name,c.Name AS Cruise,cb.Number AS Cabin,pk.Name AS Package FROM Bookings b JOIN Passengers p ON p.PassengerId=b.PassengerId JOIN Users u ON u.UserId=p.UserId JOIN Cruises c ON c.CruiseId=b.CruiseId JOIN Cabins cb ON cb.CabinId=b.CabinId JOIN Packages pk ON pk.PackageId=b.PackageId ORDER BY b.BookingId FOR JSON PATH)) AS bookings,
+     JSON_QUERY((SELECT w.WearableId,w.BookingId,w.Code,u.Name AS Passenger,c.Name AS Cruise,cb.Number AS Cabin,l.ZoneId,l.Zone,l.ObservedAt FROM Wearables w JOIN Bookings b ON b.BookingId=w.BookingId JOIN Passengers p ON p.PassengerId=b.PassengerId JOIN Users u ON u.UserId=p.UserId JOIN Cruises c ON c.CruiseId=b.CruiseId JOIN Cabins cb ON cb.CabinId=b.CabinId LEFT JOIN vw_BLELatest l ON l.WearableId=w.WearableId ORDER BY c.Name,cb.Number FOR JSON PATH)) AS bleDevices,
+     JSON_QUERY((SELECT rx.ReceiverId,rx.Code,z.Name AS Zone FROM BLEReceivers rx JOIN Zones z ON z.ZoneId=rx.ZoneId ORDER BY z.Name,rx.Code FOR JSON PATH)) AS bleReceivers,
      JSON_QUERY((SELECT IdentifierId,BookingId,Code,Kind,Active FROM Identifiers ORDER BY IdentifierId FOR JSON PATH)) AS identifiers,
      JSON_QUERY((SELECT PolicyId,CancelHours,RefundPercent,RegistrationOpenHours,RegistrationCloseHours FROM Policy WHERE PolicyId=1 FOR JSON PATH)) AS policy
      FOR JSON PATH,WITHOUT_ARRAY_WRAPPER`));
