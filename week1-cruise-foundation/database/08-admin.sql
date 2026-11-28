@@ -184,9 +184,17 @@ BEGIN
   EXEC sys.sp_set_session_context @key=N'CorrelationId',@value=@CorrelationId;
   IF @BookingId=0
   BEGIN
+   DECLARE @LockedCruiseId int;
+   SELECT @LockedCruiseId=CruiseId FROM dbo.Cruises WITH(UPDLOCK,HOLDLOCK) WHERE CruiseId=@CruiseId;
+   IF @LockedCruiseId IS NULL THROW 51314,N'Chuyến đi không tồn tại.',1;
+   IF EXISTS(SELECT 1 FROM dbo.Bookings WITH(UPDLOCK,HOLDLOCK) WHERE CruiseId=@CruiseId AND CabinId=@CabinId)
+    THROW 51315,N'Cabin đã được đặt cho chuyến này.',1;
    INSERT dbo.Bookings(CruiseId,PassengerId,CabinId,PackageId) VALUES(@CruiseId,@PassengerId,@CabinId,@PackageId);
    SET @BookingId=SCOPE_IDENTITY();
    INSERT dbo.Accounts(BookingId) VALUES(@BookingId);
+   -- Mỗi booking mới cần có mã QR để khách mở thẻ và nhân viên check-in.
+   INSERT dbo.Identifiers(BookingId,Code,Kind)
+    VALUES(@BookingId,CONCAT('AURORA-B-',@BookingId),'QR');
   END
   ELSE
   BEGIN

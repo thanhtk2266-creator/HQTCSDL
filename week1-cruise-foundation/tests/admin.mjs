@@ -39,6 +39,13 @@ try{
   const rows=await jsonQuery("SELECT s.ShipId,z.ZoneId,c.CabinId FROM Ships s JOIN Zones z ON z.ShipId=s.ShipId JOIN Cabins c ON c.ShipId=s.ShipId WHERE s.Name=N'Tàu quản trị' FOR JSON PATH");
   assert(rows[0].ZoneId);assert(rows[0].CabinId);
  });
+ await check('Gán khách vào chuyến mới tạo tài khoản và mã QR',async()=>{
+  await query("INSERT dbo.Cruises(ShipId,Name,StartDate,EndDate,Status) VALUES(1,N'Chuyến kiểm thử QR',DATEADD(day,30,CAST(GETDATE() AS date)),DATEADD(day,34,CAST(GETDATE() AS date)),'OPEN');");
+  const cruise=Number(await query("SELECT CruiseId FROM Cruises WHERE Name=N'Chuyến kiểm thử QR';"));
+  await query(`EXEC dbo.usp_AdminSaveBooking @ActorId=1,@BookingId=0,@CruiseId=${cruise},@UserId=6,@CabinId=1,@PackageId=1;`);
+  const rows=await jsonQuery(`SELECT b.BookingId,ac.AccountId,i.Code,i.Kind,i.Active FROM Bookings b JOIN Accounts ac ON ac.BookingId=b.BookingId JOIN Identifiers i ON i.BookingId=b.BookingId AND i.Active=1 WHERE b.CruiseId=${cruise} AND b.PassengerId=(SELECT PassengerId FROM Passengers WHERE UserId=6) FOR JSON PATH`);
+  assert.equal(rows.length,1);assert(rows[0].AccountId);assert.equal(rows[0].Kind,'QR');assert.equal(rows[0].Code,`AURORA-B-${rows[0].BookingId}`);assert.equal(rows[0].Active,true);
+ });
  await check('Từ chối tàu cha không tồn tại',()=>reject(
   ()=>query("EXEC dbo.usp_AdminSaveCatalog @ActorId=1,@Entity='zone',@Id=0,@Name=N'Khu sai',@ParentId=999999;"),
   'Khu vực vẫn nhận tàu không tồn tại.'

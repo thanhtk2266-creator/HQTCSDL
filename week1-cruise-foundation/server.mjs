@@ -23,7 +23,7 @@ const text=(v,max)=>{const value=parseText(v,max);if(!value.trim())fail(400,'D�
 function dateOnly(v){const s=text(v,10).trim();if(!/^\d{4}-\d{2}-\d{2}$/.test(s))fail(400,'Ngày không hợp lệ.');const d=new Date(`${s}T00:00:00Z`);if(Number.isNaN(d.getTime())||d.toISOString().slice(0,10)!==s)fail(400,'Ngày không hợp lệ.');return s;}
 function dateTime(v){const s=text(v,19).trim(),m=/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(s);if(!m)fail(400,'Giờ cảng không hợp lệ.');dateOnly(m[1]);if(Number(m[2])>23||Number(m[3])>59||Number(m[4]||0)>59)fail(400,'Giờ cảng không hợp lệ.');return `${m[1]}T${m[2]}:${m[3]}:${m[4]||'00'}`;}
 async function requestJson(req){return readJsonBody(req);}
-async function runProcedure(sql){try{return await query(sql);}catch(e){const message=String(e.message||'');const match=/Msg (\d+), Level 16,[\s\S]*?Line \d+\s*\r?\n([^\r\n]+)/.exec(message);if(match)fail(Number(match[1])===51554?409:422,match[2].trim());throw e;}}
+async function runProcedure(sql){try{return await query(sql);}catch(e){const message=String(e.message||'');const match=/Msg (\d+), Level 16,[\s\S]*?Line \d+\s*\r?\n([^\r\n]+)/.exec(message);if(match){const code=Number(match[1]),bookingErrors={51400:'Tài khoản chưa được cấp quyền hành khách.',51401:'Chuyến đi không tồn tại.',51402:'Chuyến không còn mở đặt chỗ.',51403:'Cabin không thuộc tàu của chuyến.',51404:'Bạn đã có booking cho chuyến này.',51405:'Cabin vừa được người khác đặt. Hãy chọn cabin khác.',51406:'Gói dịch vụ không tồn tại.'};fail(code===51554?409:422,bookingErrors[code]||match[2].trim());}throw e;}}
 const sessionId=req=>new RegExp(`(?:^|;\\s*)${cookieName}=([a-f0-9]{64})(?:;|$)`).exec(req.headers.cookie||'')?.[1];
 function requireRoles(u,...allowed){if(!u.roles.includes('ADMIN')&&!allowed.some(r=>u.roles.includes(r)))fail(403,'Không có quyền truy cập chức năng này.');}
 async function getUser(req){
@@ -336,7 +336,7 @@ const server=http.createServer(async(req,res)=>{
     const allowed=await jsonQuery(bookingQuery(u,bookingId)+' FOR JSON PATH');
     if(!allowed.length)fail(403,'Không có quyền đăng ký cho booking này.');
     await runProcedure(`EXEC dbo.usp_Register @BookingId=${bookingId},@ActivityId=${activityId},@ActorId=${u.UserId};`);
-    const rows=await jsonQuery(`SELECT r.RegistrationId,r.ActivityId,r.BookingId,r.Status,r.PriceAtRegistration,r.CreatedAt,CASE WHEN r.Status='WAITLIST' THEN (SELECT COUNT(*) FROM dbo.Registrations w WHERE w.ActivityId=r.ActivityId AND w.Status='WAITLIST' AND (w.CreatedAt<r.CreatedAt OR (w.CreatedAt=r.CreatedAt AND w.RegistrationId<=r.RegistrationId))) END AS WaitlistPosition FROM dbo.Registrations r WHERE r.BookingId=${bookingId} AND r.ActivityId=${activityId} FOR JSON PATH`);
+    const rows=await jsonQuery(`SELECT TOP(1) r.RegistrationId,r.ActivityId,r.BookingId,r.Status,r.PriceAtRegistration,r.CreatedAt,CASE WHEN r.Status='WAITLIST' THEN (SELECT COUNT(*) FROM dbo.Registrations w WHERE w.ActivityId=r.ActivityId AND w.Status='WAITLIST' AND (w.CreatedAt<r.CreatedAt OR (w.CreatedAt=r.CreatedAt AND w.RegistrationId<=r.RegistrationId))) END AS WaitlistPosition FROM dbo.Registrations r WHERE r.BookingId=${bookingId} AND r.ActivityId=${activityId} AND r.Status<>'CANCELLED' ORDER BY r.RegistrationId DESC FOR JSON PATH`);
     return send(201,rows[0]);
    }
    const cancelMatch=/^\/api\/registrations\/(\d+)\/cancel$/.exec(url.pathname);
@@ -370,6 +370,15 @@ const server=http.createServer(async(req,res)=>{
     await runProcedure(`EXEC dbo.usp_AdminSaveBooking @ActorId=${u.UserId},@BookingId=${bookingId},@CruiseId=${cruiseId},@UserId=${userId},@CabinId=${cabinId},@PackageId=${packageId};`);
     return send(bookingId===0?201:200,{ok:true});
    }
+   if(req.method==='POST'&&url.pathname==='/api/admin/ble/wearables'){
+    requireRoles(u,'ADMIN');const b=await requestJson(req),bookingId=id(b.bookingId),code=text(b.code,100).trim();
+    if(!/^[A-Za-z0-9._-]{1,100}$/.test(code))fail(400,'Mã thiết bị BLE chỉ được gồm chữ, số, dấu chấm, gạch ngang và gạch dưới.');
+    await runProcedure(`EXEC dbo.usp_AssignBLEWearable @ActorId=${u.UserId},@BookingId=${bookingId},@Code=${literal(code)};`);return send(201,{ok:true});
+   }
+   if(req.method==='POST'&&url.pathname==='/api/admin/ble/observations'){
+    requireRoles(u,'ADMIN');const b=await requestJson(req),wearableCode=text(b.wearableCode,100).trim(),receiverCode=text(b.receiverCode,100).trim();
+    await runProcedure(`EXEC dbo.usp_RecordBLEObservation @ActorId=${u.UserId},@WearableCode=${literal(wearableCode)},@ReceiverCode=${literal(receiverCode)};`);return send(201,{ok:true});
+   }
    if(req.method==='POST'&&url.pathname==='/api/admin/package-services'){
     requireRoles(u,'ADMIN');const b=await requestJson(req),included=boolean(b.included,'Trạng thái dịch vụ trong gói');
     await runProcedure(`EXEC dbo.usp_AdminPackageService @ActorId=${u.UserId},@PackageId=${id(b.packageId)},@ServiceId=${id(b.serviceId)},@Included=${included?1:0};`);return send(200,{ok:true});
@@ -390,6 +399,12 @@ const server=http.createServer(async(req,res)=>{
     const registrationId=kind==='ACTIVITY'?id(b.registrationId):0,bookingId=kind==='CRUISE'?id(b.bookingId):0;
     await runProcedure(`EXEC dbo.usp_SubmitFeedback @ActorId=${u.UserId},@Kind=${literal(kind)},@Rating=${rating},@Comment=${literal(comment)},@RegistrationId=${registrationId},@BookingId=${bookingId};`);
     return send(201,{ok:true});
+   }
+   if(req.method==='POST'&&url.pathname==='/api/passenger/bookings'){
+    requireRoles(u,'PASSENGER');const b=await requestJson(req),cruiseId=id(b.cruiseId),cabinId=id(b.cabinId),packageId=id(b.packageId);
+    const saved=await runProcedure(`EXEC dbo.usp_PassengerBookCruise @ActorId=${u.UserId},@CruiseId=${cruiseId},@CabinId=${cabinId},@PackageId=${packageId};`);
+    const bookingId=Number(saved.trim());if(!Number.isSafeInteger(bookingId)||bookingId<1)throw Error('SQL Server không trả mã booking vừa tạo.');
+    return send(201,{BookingId:bookingId});
    }
    if(req.method!=='GET')fail(405,'Phương thức không được hỗ trợ cho API này.');
    if(url.pathname==='/api/me')return send(200,u);
@@ -437,7 +452,37 @@ const server=http.createServer(async(req,res)=>{
    }
    if(req.method==='GET'&&url.pathname==='/api/operations/dashboard'){
     requireRoles(u,'OPERATIONS');
-    const cruises=await jsonQuery("WITH BookingStats AS (SELECT CruiseId,COUNT(*) AS PassengerCount FROM dbo.Bookings GROUP BY CruiseId), ActivityStats AS (SELECT a.CruiseId,SUM(CASE WHEN a.Status<>'CANCELLED' THEN a.Capacity ELSE 0 END) AS ActivityCapacity,SUM(CASE WHEN a.Status<>'CANCELLED' AND r.Status='CONFIRMED' THEN 1 ELSE 0 END) AS ConfirmedRegistrations,COUNT(DISTINCT CASE WHEN a.Status<>'CANCELLED' AND r.Status='CONFIRMED' AND ci.RegistrationId IS NOT NULL THEN r.RegistrationId END) AS CheckedIn FROM dbo.Activities a LEFT JOIN dbo.Registrations r ON r.ActivityId=a.ActivityId LEFT JOIN dbo.CheckIns ci ON ci.RegistrationId=r.RegistrationId GROUP BY a.CruiseId), RevenueStats AS (SELECT b.CruiseId,SUM(CASE t.Status WHEN 'POSTED' THEN t.Amount WHEN 'REFUNDED' THEN t.Amount-COALESCE(t.RefundAmount,0) ELSE 0 END) AS Revenue FROM dbo.Bookings b JOIN dbo.Accounts ac ON ac.BookingId=b.BookingId JOIN dbo.Transactions t ON t.AccountId=ac.AccountId GROUP BY b.CruiseId), Ratings AS (SELECT a.CruiseId,f.Rating FROM dbo.Feedback f JOIN dbo.Registrations r ON r.RegistrationId=f.RegistrationId JOIN dbo.Activities a ON a.ActivityId=r.ActivityId UNION ALL SELECT CruiseId,Rating FROM dbo.CruiseFeedback), RatingStats AS (SELECT CruiseId,AVG(CAST(Rating AS decimal(10,2))) AS AverageRating,COUNT(*) AS FeedbackCount FROM Ratings GROUP BY CruiseId) SELECT c.CruiseId,c.Name,c.StartDate,c.EndDate,c.Status,s.Capacity AS ShipCapacity,COALESCE(b.PassengerCount,0) AS PassengerCount,CONVERT(decimal(8,2),ROUND(100.0*COALESCE(b.PassengerCount,0)/NULLIF(s.Capacity,0),2)) AS ShipOccupancyPct,COALESCE(a.ActivityCapacity,0) AS ActivityCapacity,COALESCE(a.ConfirmedRegistrations,0) AS ConfirmedRegistrations,CONVERT(decimal(8,2),ROUND(100.0*COALESCE(a.ConfirmedRegistrations,0)/NULLIF(a.ActivityCapacity,0),2)) AS ActivityFillPct,COALESCE(a.CheckedIn,0) AS CheckedIn,CONVERT(decimal(8,2),ROUND(100.0*COALESCE(a.CheckedIn,0)/NULLIF(a.ConfirmedRegistrations,0),2)) AS CheckInRatePct,CONVERT(decimal(18,2),COALESCE(v.Revenue,0)) AS Revenue,CONVERT(decimal(4,2),r.AverageRating) AS AverageRating,COALESCE(r.FeedbackCount,0) AS FeedbackCount FROM dbo.Cruises c JOIN dbo.Ships s ON s.ShipId=c.ShipId LEFT JOIN BookingStats b ON b.CruiseId=c.CruiseId LEFT JOIN ActivityStats a ON a.CruiseId=c.CruiseId LEFT JOIN RevenueStats v ON v.CruiseId=c.CruiseId LEFT JOIN RatingStats r ON r.CruiseId=c.CruiseId ORDER BY c.StartDate DESC,c.CruiseId FOR JSON PATH");
+    const cruises=await jsonQuery(`SELECT c.CruiseId,c.Name,c.StartDate,c.EndDate,c.Status,s.Capacity AS ShipCapacity,
+     COALESCE(b.PassengerCount,0) AS PassengerCount,
+     CONVERT(decimal(8,2),ROUND(100.0*COALESCE(b.PassengerCount,0)/NULLIF(s.Capacity,0),2)) AS ShipOccupancyPct,
+     COALESCE(a.ActivityCapacity,0) AS ActivityCapacity,COALESCE(a.ConfirmedRegistrations,0) AS ConfirmedRegistrations,
+     CONVERT(decimal(8,2),ROUND(100.0*COALESCE(a.ConfirmedRegistrations,0)/NULLIF(a.ActivityCapacity,0),2)) AS ActivityFillPct,
+     COALESCE(a.CheckedIn,0) AS CheckedIn,
+     CONVERT(decimal(8,2),ROUND(100.0*COALESCE(a.CheckedIn,0)/NULLIF(a.ConfirmedRegistrations,0),2)) AS CheckInRatePct,
+     CONVERT(decimal(18,2),COALESCE(v.Revenue,0)) AS Revenue,CONVERT(decimal(4,2),r.AverageRating) AS AverageRating,
+     COALESCE(r.FeedbackCount,0) AS FeedbackCount
+    FROM dbo.Cruises c JOIN dbo.Ships s ON s.ShipId=c.ShipId
+    LEFT JOIN (SELECT CruiseId,COUNT(*) AS PassengerCount FROM dbo.Bookings GROUP BY CruiseId) b ON b.CruiseId=c.CruiseId
+    LEFT JOIN (
+     SELECT a.CruiseId,SUM(CASE WHEN a.Status<>'CANCELLED' THEN a.Capacity ELSE 0 END) AS ActivityCapacity,
+      SUM(CASE WHEN a.Status<>'CANCELLED' AND r.Status='CONFIRMED' THEN 1 ELSE 0 END) AS ConfirmedRegistrations,
+      COUNT(DISTINCT CASE WHEN a.Status<>'CANCELLED' AND r.Status='CONFIRMED' AND ci.RegistrationId IS NOT NULL THEN r.RegistrationId END) AS CheckedIn
+     FROM dbo.Activities a LEFT JOIN dbo.Registrations r ON r.ActivityId=a.ActivityId
+      LEFT JOIN dbo.CheckIns ci ON ci.RegistrationId=r.RegistrationId GROUP BY a.CruiseId
+    ) a ON a.CruiseId=c.CruiseId
+    LEFT JOIN (
+     SELECT b.CruiseId,SUM(CASE t.Status WHEN 'POSTED' THEN t.Amount WHEN 'REFUNDED' THEN t.Amount-COALESCE(t.RefundAmount,0) ELSE 0 END) AS Revenue
+     FROM dbo.Bookings b JOIN dbo.Accounts ac ON ac.BookingId=b.BookingId
+      JOIN dbo.Transactions t ON t.AccountId=ac.AccountId GROUP BY b.CruiseId
+    ) v ON v.CruiseId=c.CruiseId
+    LEFT JOIN (
+     SELECT rated.CruiseId,AVG(CAST(rated.Rating AS decimal(10,2))) AS AverageRating,COUNT(*) AS FeedbackCount
+     FROM (
+      SELECT a.CruiseId,f.Rating FROM dbo.Feedback f JOIN dbo.Registrations r ON r.RegistrationId=f.RegistrationId JOIN dbo.Activities a ON a.ActivityId=r.ActivityId
+      UNION ALL SELECT CruiseId,Rating FROM dbo.CruiseFeedback
+     ) rated GROUP BY rated.CruiseId
+    ) r ON r.CruiseId=c.CruiseId
+    ORDER BY c.StartDate DESC,c.CruiseId FOR JSON PATH`);
         const cabinCosts=await jsonQuery("SELECT c.CruiseId,c.Name AS Cruise,COUNT(DISTINCT b.BookingId) AS BookingCount,COUNT(DISTINCT p.PassengerId) AS PassengerCount,CONVERT(decimal(18,2),COALESCE(SUM(CASE t.Status WHEN 'POSTED' THEN t.Amount WHEN 'REFUNDED' THEN t.Amount-COALESCE(t.RefundAmount,0) ELSE 0 END),0)) AS NetExpense FROM dbo.Bookings b JOIN dbo.Cruises c ON c.CruiseId=b.CruiseId JOIN dbo.Passengers p ON p.PassengerId=b.PassengerId LEFT JOIN dbo.Accounts ac ON ac.BookingId=b.BookingId LEFT JOIN dbo.Transactions t ON t.AccountId=ac.AccountId GROUP BY c.CruiseId,c.Name ORDER BY c.Name FOR JSON PATH");
     const lateReturns=await jsonQuery("SELECT c.CruiseId,c.Name AS Cruise,a.ActivityId,a.Name AS Activity,a.ReturnAt,COUNT(DISTINCT r.RegistrationId) AS LatePassengerCount,MAX(DATEDIFF(minute,a.ReturnAt,SYSDATETIME())) AS MaxMinutesLate FROM dbo.Activities a JOIN dbo.Cruises c ON c.CruiseId=a.CruiseId JOIN dbo.Registrations r ON r.ActivityId=a.ActivityId AND r.Status='CONFIRMED' JOIN dbo.CheckIns ci ON ci.RegistrationId=r.RegistrationId AND ci.ReturnedAt IS NULL WHERE a.Kind='SHORE' AND a.Status<>'CANCELLED' AND c.Status='SAILING' AND a.ReturnAt<SYSDATETIME() GROUP BY c.CruiseId,c.Name,a.ActivityId,a.Name,a.ReturnAt ORDER BY a.ReturnAt,c.Name FOR JSON PATH");
     const ble=await jsonQuery('SELECT ZoneId,Zone,COUNT(DISTINCT WearableId) AS DeviceCount,MAX(ObservedAt) AS ObservedAt FROM dbo.vw_BLELatest GROUP BY ZoneId,Zone ORDER BY Zone FOR JSON PATH');
@@ -445,6 +490,24 @@ const server=http.createServer(async(req,res)=>{
     return send(200,{cruises,cabinCosts,lateReturns,ble});
    }
 
+   if(req.method==='GET'&&url.pathname==='/api/passenger/cruises'){
+    requireRoles(u,'PASSENGER');
+    const data=await jsonQuery(`SELECT
+     JSON_QUERY((SELECT c.CruiseId,c.Name,c.StartDate,c.EndDate,c.Status,s.Name AS Ship,s.Capacity,
+       (SELECT COUNT(*) FROM dbo.Stops st WHERE st.CruiseId=c.CruiseId) AS StopCount,
+       JSON_QUERY((SELECT cb.CabinId,cb.Number FROM dbo.Cabins cb WHERE cb.ShipId=c.ShipId
+        AND NOT EXISTS(SELECT 1 FROM dbo.Bookings b WHERE b.CruiseId=c.CruiseId AND b.CabinId=cb.CabinId)
+        ORDER BY cb.Number FOR JSON PATH)) AS AvailableCabins
+      FROM dbo.Cruises c JOIN dbo.Ships s ON s.ShipId=c.ShipId
+      WHERE c.Status='OPEN' AND c.StartDate>=CONVERT(date,SYSDATETIME())
+       AND NOT EXISTS(SELECT 1 FROM dbo.Bookings b JOIN dbo.Passengers p ON p.PassengerId=b.PassengerId WHERE b.CruiseId=c.CruiseId AND p.UserId=${u.UserId})
+       AND EXISTS(SELECT 1 FROM dbo.Cabins cb WHERE cb.ShipId=c.ShipId AND NOT EXISTS(SELECT 1 FROM dbo.Bookings b WHERE b.CruiseId=c.CruiseId AND b.CabinId=cb.CabinId))
+      ORDER BY c.StartDate,c.CruiseId FOR JSON PATH)) AS cruises,
+     JSON_QUERY((SELECT PackageId,Name FROM dbo.Packages ORDER BY PackageId FOR JSON PATH)) AS packages
+     FOR JSON PATH,WITHOUT_ARRAY_WRAPPER`);
+    for(const key of ['cruises','packages'])if(!Array.isArray(data[key]))data[key]=[];
+    return send(200,data);
+   }
    if(url.pathname==='/api/state')return send(200,await state(u));
    if(req.method==='GET'&&url.pathname==='/api/activity/data'){
     requireRoles(u,'ACTIVITY');const data=await jsonQuery(`SELECT
@@ -487,6 +550,8 @@ const server=http.createServer(async(req,res)=>{
      JSON_QUERY((SELECT DeviceId,Name,Kind FROM Devices ORDER BY DeviceId FOR JSON PATH)) AS devices,
      JSON_QUERY((SELECT p.PassengerId,u.UserId,u.Name,u.Active FROM Passengers p JOIN Users u ON u.UserId=p.UserId ORDER BY p.PassengerId FOR JSON PATH)) AS passengers,
      JSON_QUERY((SELECT b.BookingId,b.CruiseId,p.UserId,b.CabinId,b.PackageId,u.Name,c.Name AS Cruise,cb.Number AS Cabin,pk.Name AS Package FROM Bookings b JOIN Passengers p ON p.PassengerId=b.PassengerId JOIN Users u ON u.UserId=p.UserId JOIN Cruises c ON c.CruiseId=b.CruiseId JOIN Cabins cb ON cb.CabinId=b.CabinId JOIN Packages pk ON pk.PackageId=b.PackageId ORDER BY b.BookingId FOR JSON PATH)) AS bookings,
+     JSON_QUERY((SELECT w.WearableId,w.BookingId,w.Code,u.Name AS Passenger,c.Name AS Cruise,cb.Number AS Cabin,l.ZoneId,l.Zone,l.ObservedAt FROM Wearables w JOIN Bookings b ON b.BookingId=w.BookingId JOIN Passengers p ON p.PassengerId=b.PassengerId JOIN Users u ON u.UserId=p.UserId JOIN Cruises c ON c.CruiseId=b.CruiseId JOIN Cabins cb ON cb.CabinId=b.CabinId LEFT JOIN vw_BLELatest l ON l.WearableId=w.WearableId ORDER BY c.Name,cb.Number FOR JSON PATH)) AS bleDevices,
+     JSON_QUERY((SELECT rx.ReceiverId,rx.Code,z.Name AS Zone FROM BLEReceivers rx JOIN Zones z ON z.ZoneId=rx.ZoneId ORDER BY z.Name,rx.Code FOR JSON PATH)) AS bleReceivers,
      JSON_QUERY((SELECT IdentifierId,BookingId,Code,Kind,Active FROM Identifiers ORDER BY IdentifierId FOR JSON PATH)) AS identifiers,
      JSON_QUERY((SELECT PolicyId,CancelHours,RefundPercent,RegistrationOpenHours,RegistrationCloseHours FROM Policy WHERE PolicyId=1 FOR JSON PATH)) AS policy
      FOR JSON PATH,WITHOUT_ARRAY_WRAPPER`));
@@ -500,7 +565,11 @@ const server=http.createServer(async(req,res)=>{
   const file=path.resolve(root,'.'+(url.pathname==='/'?'/index.html':decodeURIComponent(url.pathname)));
   if(!file.startsWith(root))fail(403,'Không được phép truy cập.');
   const data=await readFile(file);res.writeHead(200,{'Content-Type':({'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.webmanifest':'application/manifest+json; charset=utf-8','.png':'image/png'})[path.extname(file)]||'application/octet-stream','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'});res.end(data);
- }catch(e){const status=e.status||(e.code==='ENOENT'?404:503);send(status,{error:status===503?'Chưa kết nối được database. Kiểm tra SQL Server và chạy npm run setup.':e.message});}
+ }catch(e){
+  const status=e.status||(e.code==='ENOENT'?404:503);
+  if(status===503)console.error('Lỗi truy vấn database/API:',e.message);
+  send(status,{error:status===503?'Không truy vấn được dữ liệu. Kiểm tra kết nối SQL Server và schema; xem lỗi chi tiết trong terminal, rồi chạy npm run setup nếu database chưa cập nhật.':e.message});
+ }
 });
 await query('SELECT TOP(1) PasswordHash,Active FROM Users;');
 let reminderJobRunning=false;

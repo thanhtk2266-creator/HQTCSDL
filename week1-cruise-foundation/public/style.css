@@ -146,6 +146,17 @@ header {
   gap: 15px;
   align-items: center;
 }
+.workspace-switch-label {
+  min-width: 170px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.workspace-switch-label select {
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
 .context-label {
   min-width: 210px;
   color: var(--muted);
@@ -348,17 +359,21 @@ p {
 #activity-dialog { width: min(620px, calc(100vw - 32px)); }
 #activity-dialog form > p:first-child { margin-top: 0; }
 @media (max-width: 760px) {
-  .activity-toolbar { grid-template-columns: 1fr 1fr; }
+  .activity-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .activity-toolbar > * { min-width: 0; }
   .activity-toolbar label:first-child { grid-column: 1 / -1; }
   .activity-table .table-wrap { overflow-x: auto; }
   .activity-table table { min-width: 840px; }
 }
 .admin-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
   align-items: start;
   margin-top: 28px;
+}
+.admin-grid > * {
+  min-width: 0;
 }
 .admin-wide {
   grid-column: 1 / -1;
@@ -825,7 +840,7 @@ a:focus-visible {
     padding: 0 18px;
   }
   .admin-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .admin-wide {
     grid-column: auto;
