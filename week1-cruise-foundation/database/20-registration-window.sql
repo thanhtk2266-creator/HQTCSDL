@@ -6,8 +6,10 @@ GO
 
 IF COL_LENGTH('dbo.Policy','RegistrationOpenHours') IS NULL
  ALTER TABLE dbo.Policy ADD RegistrationOpenHours int NOT NULL CONSTRAINT DF_Policy_RegistrationOpenHours DEFAULT 8760 WITH VALUES;
+GO
 IF COL_LENGTH('dbo.Policy','RegistrationCloseHours') IS NULL
  ALTER TABLE dbo.Policy ADD RegistrationCloseHours int NOT NULL CONSTRAINT DF_Policy_RegistrationCloseHours DEFAULT 0 WITH VALUES;
+GO
 IF NOT EXISTS(SELECT 1 FROM sys.check_constraints WHERE name='CK_Policy_RegistrationWindow')
  ALTER TABLE dbo.Policy ADD CONSTRAINT CK_Policy_RegistrationWindow CHECK(RegistrationOpenHours BETWEEN 0 AND 8760 AND RegistrationCloseHours BETWEEN 0 AND 8760 AND RegistrationOpenHours>RegistrationCloseHours);
 GO
